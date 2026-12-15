@@ -90,7 +90,18 @@
   }
 
   const COMPASS = ['เหนือ', 'ตะวันออกเฉียงเหนือ', 'ตะวันออก', 'ตะวันออกเฉียงใต้', 'ใต้', 'ตะวันตกเฉียงใต้', 'ตะวันตก', 'ตะวันตกเฉียงเหนือ'];
-  const compass = (deg) => (Number.isFinite(deg) ? COMPASS[Math.round(((deg % 360) + 360) % 360 / 45) % 8] : '');
+  const COMPASS_EN = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const compassIndex = (deg) => Math.round(((deg % 360) + 360) % 360 / 45) % 8;
+
+  // เครื่องวัดให้ทิศที่ลม "พัดมาจาก" แต่ลูกศรชี้ไปทางที่ลมพัดไป จึงหมุนเพิ่ม 180° (ด้านบน = ทิศเหนือ)
+  function windArrow(deg) {
+    const ok = Number.isFinite(deg);
+    return `<svg class="wind-arrow" viewBox="0 0 64 64" aria-hidden="true">
+      <circle class="wind-ring" cx="32" cy="36" r="26"/>
+      <text class="wind-n" x="32" y="8" text-anchor="middle">N</text>
+      ${ok ? `<path class="wind-needle" d="M32 15 L43 34 H35.5 V57 H28.5 V34 H21 Z" transform="rotate(${(deg + 180) % 360} 32 36)"/>` : ''}
+    </svg>`;
+  }
 
   function ago(ms) {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -531,7 +542,7 @@
       const hour = conv(name, c.values['1 ชม.']);
       const minute = conv(name, c.values['1 นาที']);
       const unit = unitFor(name, c.unit);
-      const main = name === 'WD' && Number.isFinite(hour) ? `${fmt(hour, 0)}°` : fmt(hour, meta.dp);
+      const deg = (v) => (Number.isFinite(v) ? `${fmt(v, 0)}°` : '–');
       const empty = !Number.isFinite(hour);
       const problem = c.problem
         ? `<p class="tile-flag">${ICON_WARN}<span>${escapeHtml(c.problem)}</span></p>`
@@ -539,9 +550,14 @@
       return `
         <article class="tile${c.problem ? ' has-problem' : ''}${empty ? ' is-empty' : ''}">
           <p class="tile-name">${meta.th}${meta.short ? ` <small>${meta.short}</small>` : ''}</p>
-          <span class="tile-value">${main}${name === 'WD' ? '' : `<span class="unit">${unit}</span>`}</span>
-          ${name === 'WD' && Number.isFinite(hour) ? `<p class="tile-sub tile-dir">ลมพัดมาจากทิศ${compass(hour)}</p>` : ''}
-          <p class="tile-sub">1 นาที: ${name === 'WD' ? `${fmt(minute, 0)}°` : fmt(minute, meta.dp)}</p>
+          ${name === 'WD'
+            ? `<div class="wind">
+                ${windArrow(hour)}
+                <p class="wind-label">${empty ? 'ไม่มีข้อมูล' : `ลมจากทิศ${COMPASS[compassIndex(hour)]} (${COMPASS_EN[compassIndex(hour)]})`}</p>
+              </div>
+              <p class="tile-sub">${empty ? '' : `${deg(hour)} · `}1 นาที: ${deg(minute)}</p>`
+            : `<span class="tile-value">${fmt(hour, meta.dp)}<span class="unit">${unit}</span></span>
+              <p class="tile-sub">1 นาที: ${fmt(minute, meta.dp)}</p>`}
           ${problem}
         </article>`;
     });
