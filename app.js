@@ -52,6 +52,8 @@
       general: 'ประชาชนทุกคนควรหลีกเลี่ยงกิจกรรมกลางแจ้ง หลีกเลี่ยงพื้นที่ที่มีมลพิษทางอากาศสูง หรือใช้อุปกรณ์ป้องกันตนเองหากมีความจำเป็น หากมีอาการทางสุขภาพควรพบแพทย์' },
   ];
   const AQI_INDEX = [[0, 25], [26, 50], [51, 100], [101, 200]];
+  // แถวรายชั่วโมงล่าสุดช้าได้ไม่เกินนี้ (รอชั่วโมงปิด + รอบซิงก์ + แคช) เกินกว่านี้ถือว่าไม่มีข้อมูลปัจจุบัน
+  const AQI_MAX_LAG_MS = 3 * 3_600_000;
   const AQI_RULES = {
     'PM2.5': { hours: 24, minHours: 12, bp: [[0, 15.0], [15.1, 25.0], [25.1, 37.5], [37.6, 75.0]], label: 'PM2.5 เฉลี่ย 24 ชม.' },
     PM10: { hours: 24, minHours: 12, bp: [[0, 50], [51, 80], [81, 120], [121, 180]], label: 'PM10 เฉลี่ย 24 ชม.' },
@@ -396,12 +398,24 @@
     return Infinity;
   }
 
-  function computeAqi(recent) {
+  /**
+   * ตัดเฉพาะแถวในช่วง N ชั่วโมงล่าสุดตามเวลาจริง
+   * ห้ามนับจากจำนวนแถว: API ส่งแถวล่าสุดมาตามจำนวน ถ้าสถานีหยุดไปนาน
+   * แถวเก่าหลายเดือนจะถูกนับเป็น "24 ชม. ล่าสุด" (เจอจริง 15/12/2026)
+   */
+  function lastHours(recent, col, hours, now) {
+    const t = recent.t || [];
+    const end = t.length ? t[t.length - 1] : null;
+    if (end === null || now - end > AQI_MAX_LAG_MS) return [];
+    return col.filter((_, i) => t[i] > end - hours * 3_600_000 && t[i] <= end);
+  }
+
+  function computeAqi(recent, now) {
     const parts = [];
     Object.entries(AQI_RULES).forEach(([name, rule]) => {
       const col = recent[name];
       if (!col) return;
-      const { avg, n } = mean(col.slice(-rule.hours));
+      const { avg, n } = mean(lastHours(recent, col, rule.hours, now));
       if (avg === null || n < rule.minHours) return;
       parts.push({ name, rule, avg, n, index: subIndex(avg, rule.bp) });
     });
@@ -411,7 +425,7 @@
   }
 
   function renderAqi(d) {
-    const aqi = computeAqi(d.recent || {});
+    const aqi = computeAqi(d.recent || {}, MOCK ? d.live.updatedAtMs : Date.now());
     const items = document.querySelectorAll('.aqi-scale li');
     items.forEach((li) => li.classList.remove('is-current'));
 
