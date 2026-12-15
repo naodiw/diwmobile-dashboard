@@ -275,7 +275,13 @@ h3 { font-size: 1rem; font-weight: 600; }
 }
 .tile-value .unit { margin-left: 4px; color: var(--text-3); font-size: 0.85rem; font-weight: 500; }
 .tile-sub { margin: 2px 0 0; color: var(--text-3); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
-.tile-dir { color: var(--text-2); }
+.wind { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.wind-arrow { width: 56px; height: 56px; flex: 0 0 auto; }
+.wind-ring { fill: none; stroke: var(--line); stroke-width: 2; }
+.wind-n { fill: var(--text-3); font-size: 10px; font-weight: 700; }
+.wind-needle { fill: var(--accent); }
+.wind-label { margin: 0; min-width: 0; font-size: 0.9rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.tile.is-empty .wind-label { color: var(--text-3); }
 .tile-flag {
   display: inline-flex;
   align-items: center;
