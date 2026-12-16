@@ -54,6 +54,8 @@
   const AQI_INDEX = [[0, 25], [26, 50], [51, 100], [101, 200]];
   // แถวรายชั่วโมงล่าสุดช้าได้ไม่เกินนี้ (รอชั่วโมงปิด + รอบซิงก์ + แคช) เกินกว่านี้ถือว่าไม่มีข้อมูลปัจจุบัน
   const AQI_MAX_LAG_MS = 3 * 3_600_000;
+  // ค่า 1 นาทีเก่ากว่านี้ถือว่าเครื่องวัด/Envidas หยุดบันทึก แม้ตัวส่งออกยังเขียนชีตอยู่
+  const DATA_STALE_MS = 20 * 60_000;
   const AQI_RULES = {
     'PM2.5': { hours: 24, minHours: 12, bp: [[0, 15.0], [15.1, 25.0], [25.1, 37.5], [37.6, 75.0]], label: 'PM2.5 เฉลี่ย 24 ชม.' },
     PM10: { hours: 24, minHours: 12, bp: [[0, 50], [51, 80], [81, 120], [121, 180]], label: 'PM10 เฉลี่ย 24 ชม.' },
@@ -371,7 +373,25 @@
     // ชื่อจุดที่กรอกเองมาก่อน แล้วต่อด้วยที่อยู่ระดับตำบลที่ได้จากพิกัด
     const place = [placeLabel(d.location), addressText(d.location)].filter(Boolean).join(' · ');
     $('placeLine').textContent = place ? `จอดอยู่ที่ ${place}` : '';
-    $('updatedAt').textContent = d.live.updatedAt ? `อัปเดต ${thaiDateTime(d.live.updatedAtMs)} น.` : '';
+    const dt = dataTimeMs(d);
+    $('updatedAt').textContent = dt
+      ? `ข้อมูลล่าสุด ${thaiDateTime(dt)} น.` +
+        (d.live.updatedAtMs && d.live.updatedAtMs - dt > DATA_STALE_MS ? ` · ระบบส่งข้อมูลล่าสุด ${thaiDateTime(d.live.updatedAtMs)} น.` : '')
+      : d.live.updatedAt ? `อัปเดต ${thaiDateTime(d.live.updatedAtMs)} น.` : '';
+  }
+
+  /**
+   * เวลาของข้อมูลจริงจาก Envidas (dataTime ของค่า 1 นาที) ไม่ใช่เวลาที่ตัวส่งออกเขียนชีต
+   * updatedAt เดินทุกนาทีแม้เครื่องวัด/Envidas หยุดบันทึก หน้าเว็บจึงขึ้นว่า "สด" ทั้งที่ค่าค้าง
+   * (เจอจริง 16/12/2026: Envidas หยุดที่ 07:50 แต่ updatedAt ยังเดินถึง 17:2x)
+   */
+  function dataTimeMs(d) {
+    const tbs = (d && d.live && d.live.timeBases) || [];
+    const tb = tbs.find((x) => x.key === '1 นาที') || tbs[0];
+    const m = tb && /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(tb.dataTime || '').trim());
+    if (!m) return null;
+    // เวลาในฐานข้อมูล Envidas เป็นเวลาท้องถิ่น (UTC+7)
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 7, +m[5], +(m[6] || 0));
   }
 
   function setFreshness(kind, text) {
@@ -384,9 +404,12 @@
     const d = state.data;
     if (!d || !d.live.updatedAtMs) return setFreshness('loading', 'ไม่ทราบเวลา');
     const age = Date.now() - d.live.updatedAtMs;
-    if (age < 3 * 60_000) setFreshness('live', `สด · ${ago(age)}ที่แล้ว`);
-    else if (age < 15 * 60_000) setFreshness('late', `ล่าช้า ${ago(age)}`);
-    else setFreshness('down', `ขาดการติดต่อ ${ago(age)}`);
+    const dt = dataTimeMs(d);
+    const dataAge = dt ? Date.now() - dt : age;
+    if (age >= 15 * 60_000) setFreshness('down', `ขาดการติดต่อ ${ago(age)}`);
+    else if (dt && dataAge >= DATA_STALE_MS) setFreshness('down', `เครื่องวัดหยุดส่งค่า ${ago(dataAge)}`);
+    else if (age < 3 * 60_000) setFreshness('live', `สด · ${ago(Math.min(age, dataAge))}ที่แล้ว`);
+    else setFreshness('late', `ล่าช้า ${ago(age)}`);
   }
 
   /* ------------------------------------------------------------------ AQI */
@@ -444,7 +467,14 @@
       $('aqiValue').textContent = '–';
       $('aqiLabel').textContent = 'ข้อมูลไม่พอ';
       $('aqiSwatch').style.background = '';
-      $('aqiAdvice').textContent = 'ต้องมีข้อมูลรายชั่วโมงอย่างน้อย 12 ชั่วโมงในรอบ 24 ชั่วโมงล่าสุด';
+      const t = (d.recent && d.recent.t) || [];
+      const last = t.length ? t[t.length - 1] : null;
+      const now = MOCK ? d.live.updatedAtMs : Date.now();
+      $('aqiAdvice').textContent =
+        last !== null && now - last > AQI_MAX_LAG_MS
+          ? `ไม่มีข้อมูลรายชั่วโมงใหม่ตั้งแต่ ${thaiDateTime(last)} น. (${ago(now - last)}ที่แล้ว) จึงยังคำนวณ AQI ไม่ได้ ` +
+            'ตรวจว่าเครื่องวัดและโปรแกรม Envidas ในรถยังบันทึกข้อมูลอยู่'
+          : 'ต้องมีข้อมูลรายชั่วโมงอย่างน้อย 12 ชั่วโมงในรอบ 24 ชั่วโมงล่าสุด';
       $('aqiNote').textContent = '';
       return;
     }
