@@ -245,8 +245,10 @@ h3 { font-size: 1rem; font-weight: 600; }
 .map.is-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
 .map-wind-icon { background: none; border: 0; }
 .map-wind { display: block; overflow: visible; pointer-events: none; }
-.map-wind path { fill: var(--accent); stroke: var(--surface); stroke-width: 2; stroke-linejoin: round; paint-order: stroke; }
-.map-wind.is-stale path { fill: var(--text-3); opacity: 0.75; }
+.map-wind path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.map-wind .wind-halo { stroke: var(--surface); stroke-width: 8; }
+.map-wind .wind-line { stroke: var(--accent); stroke-width: 4; }
+.map-wind.is-stale .wind-line { stroke: var(--text-3); }
 
 /* ------------------------------------------------------------------- tiles */
 
