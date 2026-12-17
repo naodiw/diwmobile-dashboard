@@ -517,7 +517,7 @@
     if (state.windArrow) state.windArrow.addTo(state.map);
     const wind = windSummary(d);
     $('locWind').hidden = !wind;
-    $('locWind').textContent = wind ? `${state.windArrow ? 'ลูกศรบนแผนที่: ' : ''}${wind} (เฉลี่ย 1 ชม.)` : '';
+    $('locWind').textContent = wind ? `${state.windArrow ? 'ลูกศรบนแผนที่: ' : ''}${wind} (เฉลี่ย 10 นาที)` : '';
     if (loc.accuracy && loc.accuracy > 15) {
       state.ring = L.circle([loc.lat, loc.lon], { radius: loc.accuracy, color: accent, weight: 1, fillOpacity: 0.08 }).addTo(state.map);
     }
@@ -541,25 +541,24 @@
 
   /**
    * ลูกศรลมที่หมุดรถ: หางอยู่ที่จุดรถ ชี้ไปทางที่ลมพัดไป (WD คือทิศที่ลมพัดมา จึง +180°)
-   * ยาวตามความเร็วลม 56–96 px วาดเป็นสัญลักษณ์ลม (เส้นกลางเป็นลูกศร) คงที่ทุกระดับซูม ใช้ค่าเฉลี่ย 1 ชม. ให้ตรงกับการ์ดทิศลม
+   * ยาวตามความเร็วลม 56–96 px วาดเป็นสัญลักษณ์ลม (เส้นกลางเป็นลูกศร) คงที่ทุกระดับซูม ใช้ค่าเฉลี่ย 10 นาที ให้ทันลมตอนนี้ (ค่า 1 ชม. ลมเบามักต่ำกว่า 0.5 ทั้งที่ลมยังพัด)
    * วาดใน pane ของตัวเองใต้ overlayPane เพื่อให้จุดรถอยู่บนลูกศร และไม่บังการคลิก
-   * ลมสงบ (< 0.5 m/s) หรือไม่มีข้อมูลทิศลม จะไม่แสดงลูกศร
+   * ไม่มีข้อมูลทิศลมจะไม่แสดงลูกศร ลมสงบยังแสดงลูกศรสั้นสุด
    */
   function mapWindArrow(d, loc) {
     const ch = (name) => d.live && d.live.channels && d.live.channels.find((c) => c.name === name);
     const wdCh = ch('WD');
     const wsCh = ch('WS');
-    const wd = wdCh ? conv('WD', wdCh.values['1 ชม.']) : NaN;
-    const ws = wsCh ? conv('WS', wsCh.values['1 ชม.']) : NaN;
+    const wd = mapWindValue(wdCh, 'WD');
+    const ws = mapWindValue(wsCh, 'WS');
     if (!Number.isFinite(wd)) return null;
-    if (Number.isFinite(ws) && ws < 0.5) return null;
 
     if (!state.map.getPane('windPane')) {
       const pane = state.map.createPane('windPane');
       pane.style.zIndex = '350'; // อยู่เหนือแผนที่ (200) แต่ใต้หมุดรถใน overlayPane (400)
       pane.style.pointerEvents = 'none';
     }
-    const len = Number.isFinite(ws) ? Math.round(56 + (Math.min(ws, 6) - 0.5) / 5.5 * 40) : 70;
+    const len = Number.isFinite(ws) ? Math.round(56 + (Math.min(Math.max(ws, 0.5), 6) - 0.5) / 5.5 * 40) : 70;
     const to = (wd + 180) % 360;
     const r = 6; // รัศมีปลายม้วน
     const half = len + 2 * r + 6;
@@ -594,12 +593,19 @@
     });
   }
 
+  // ค่าลมสำหรับแผนที่: เฉลี่ย 10 นาที ถ้าไม่มีใช้ 1 ชม.
+  function mapWindValue(c, name) {
+    if (!c) return NaN;
+    const v = Number.isFinite(c.values['10 นาที']) ? c.values['10 นาที'] : c.values['1 ชม.'];
+    return Number.isFinite(v) ? conv(name, v) : NaN;
+  }
+
   function windSummary(d) {
     const ch = (name) => d.live && d.live.channels && d.live.channels.find((c) => c.name === name);
-    const wd = ch('WD') ? conv('WD', ch('WD').values['1 ชม.']) : NaN;
-    const ws = ch('WS') ? conv('WS', ch('WS').values['1 ชม.']) : NaN;
-    if (Number.isFinite(ws) && ws < 0.5) return `ลมสงบ ${fmt(ws, 1)} m/s`;
+    const wd = mapWindValue(ch('WD'), 'WD');
+    const ws = mapWindValue(ch('WS'), 'WS');
     if (!Number.isFinite(wd)) return '';
+    if (Number.isFinite(ws) && ws < 0.5) return `ลมสงบ ${fmt(ws, 1)} m/s พัดไปทาง${COMPASS[compassIndex((wd + 180) % 360)]}`;
     const to = (wd + 180) % 360;
     return `ลมพัดไปทาง${COMPASS[compassIndex(to)]}` + (Number.isFinite(ws) ? ` ${fmt(ws, 1)} m/s` : '');
   }
