@@ -121,7 +121,7 @@
 
   /* ================================================================ state */
 
-  const state = { days: 7, data: null, charts: {}, map: null, marker: null, ring: null, timer: null, loading: false, failures: 0, retryTimer: null };
+  const state = { days: 7, data: null, charts: {}, map: null, marker: null, ring: null, windArrow: null, timer: null, loading: false, failures: 0, retryTimer: null };
 
   /* ------------------------------------------------------------ snapshot */
   // เก็บข้อมูลชุดล่าสุดที่โหลดสำเร็จไว้ในเบราว์เซอร์ของผู้ชม เปิดหน้าครั้งต่อไป
@@ -473,6 +473,7 @@
       $('locLabel').textContent = 'ไม่ทราบตำแหน่ง';
       $('locCoords').textContent = '';
       $('gmapsLink').hidden = true;
+      $('locWind').hidden = true;
       return;
     }
     const custom = placeLabel(loc);
@@ -511,6 +512,12 @@
     const surface = css('--surface');
     if (state.ring) state.ring.remove();
     if (state.marker) state.marker.remove();
+    if (state.windArrow) state.windArrow.remove();
+    state.windArrow = mapWindArrow(d, loc);
+    if (state.windArrow) state.windArrow.addTo(state.map);
+    const wind = windSummary(d);
+    $('locWind').hidden = !wind;
+    $('locWind').textContent = wind ? `${state.windArrow ? 'ลูกศรบนแผนที่: ' : ''}${wind} (เฉลี่ย 1 ชม.)` : '';
     if (loc.accuracy && loc.accuracy > 15) {
       state.ring = L.circle([loc.lat, loc.lon], { radius: loc.accuracy, color: accent, weight: 1, fillOpacity: 0.08 }).addTo(state.map);
     }
@@ -522,7 +529,7 @@
       fillOpacity: 1,
     })
       .addTo(state.map)
-      .bindTooltip(label || 'ตำแหน่งรถ', { direction: 'top', offset: [0, -8] });
+      .bindTooltip([label || 'ตำแหน่งรถ', windSummary(d)].filter(Boolean).map(escapeHtml).join('<br>'), { direction: 'top', offset: [0, -8] });
 
     if (!state.mapCentered || state.lastLoc !== `${loc.lat},${loc.lon}`) {
       state.map.setView([loc.lat, loc.lon], state.map.getZoom());
@@ -530,6 +537,57 @@
       state.lastLoc = `${loc.lat},${loc.lon}`;
     }
     setTimeout(() => state.map.invalidateSize(), 50);
+  }
+
+  /**
+   * ลูกศรลมที่หมุดรถ: หางอยู่ที่จุดรถ ชี้ไปทางที่ลมพัดไป (WD คือทิศที่ลมพัดมา จึง +180°)
+   * ยาวตามความเร็วลม 34–72 px คงที่ทุกระดับซูม ใช้ค่าเฉลี่ย 1 ชม. ให้ตรงกับการ์ดทิศลม
+   * วาดใน pane ของตัวเองใต้ overlayPane เพื่อให้จุดรถอยู่บนลูกศร และไม่บังการคลิก
+   * ลมสงบ (< 0.5 m/s) หรือไม่มีข้อมูลทิศลม จะไม่แสดงลูกศร
+   */
+  function mapWindArrow(d, loc) {
+    const ch = (name) => d.live && d.live.channels && d.live.channels.find((c) => c.name === name);
+    const wdCh = ch('WD');
+    const wsCh = ch('WS');
+    const wd = wdCh ? conv('WD', wdCh.values['1 ชม.']) : NaN;
+    const ws = wsCh ? conv('WS', wsCh.values['1 ชม.']) : NaN;
+    if (!Number.isFinite(wd)) return null;
+    if (Number.isFinite(ws) && ws < 0.5) return null;
+
+    if (!state.map.getPane('windPane')) {
+      const pane = state.map.createPane('windPane');
+      pane.style.zIndex = '350'; // อยู่เหนือแผนที่ (200) แต่ใต้หมุดรถใน overlayPane (400)
+      pane.style.pointerEvents = 'none';
+    }
+    const len = Number.isFinite(ws) ? Math.round(34 + (Math.min(ws, 6) - 0.5) / 5.5 * 38) : 48;
+    const to = (wd + 180) % 360;
+    const half = len + 8;
+    const size = half * 2;
+    const head = 12;
+    const w = 3; // ครึ่งความกว้างก้านลูกศร
+    const c = half;
+    // ลูกศรวาดชี้ขึ้นจากกึ่งกลาง แล้วหมุนรอบกึ่งกลาง (= จุดรถ)
+    const path = `M${c - w} ${c} V${c - len + head} H${c - head * 0.8} L${c} ${c - len} L${c + head * 0.8} ${c - len + head} H${c + w} V${c} Z`;
+    const stale = Boolean((wdCh && wdCh.problem) || (wsCh && wsCh.problem));
+    const html = `<svg class="map-wind${stale ? ' is-stale' : ''}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+        <path d="${path}" transform="rotate(${to.toFixed(1)} ${c} ${c})"/>
+      </svg>`;
+    return L.marker([loc.lat, loc.lon], {
+      pane: 'windPane',
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({ className: 'map-wind-icon', html, iconSize: [size, size], iconAnchor: [half, half] }),
+    });
+  }
+
+  function windSummary(d) {
+    const ch = (name) => d.live && d.live.channels && d.live.channels.find((c) => c.name === name);
+    const wd = ch('WD') ? conv('WD', ch('WD').values['1 ชม.']) : NaN;
+    const ws = ch('WS') ? conv('WS', ch('WS').values['1 ชม.']) : NaN;
+    if (Number.isFinite(ws) && ws < 0.5) return `ลมสงบ ${fmt(ws, 1)} m/s`;
+    if (!Number.isFinite(wd)) return '';
+    const to = (wd + 180) % 360;
+    return `ลมพัดไปทาง${COMPASS[compassIndex(to)]}` + (Number.isFinite(ws) ? ` ${fmt(ws, 1)} m/s` : '');
   }
 
   /* ---------------------------------------------------------------- tiles */
