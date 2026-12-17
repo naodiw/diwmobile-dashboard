@@ -541,7 +541,7 @@
 
   /**
    * ลูกศรลมที่หมุดรถ: หางอยู่ที่จุดรถ ชี้ไปทางที่ลมพัดไป (WD คือทิศที่ลมพัดมา จึง +180°)
-   * ยาวตามความเร็วลม 42–80 px วาดเป็นเส้นลมที่ไหลไปตามทิศ คงที่ทุกระดับซูม ใช้ค่าเฉลี่ย 1 ชม. ให้ตรงกับการ์ดทิศลม
+   * ยาวตามความเร็วลม 56–96 px วาดเป็นสัญลักษณ์ลม (เส้นกลางเป็นลูกศร) คงที่ทุกระดับซูม ใช้ค่าเฉลี่ย 1 ชม. ให้ตรงกับการ์ดทิศลม
    * วาดใน pane ของตัวเองใต้ overlayPane เพื่อให้จุดรถอยู่บนลูกศร และไม่บังการคลิก
    * ลมสงบ (< 0.5 m/s) หรือไม่มีข้อมูลทิศลม จะไม่แสดงลูกศร
    */
@@ -559,32 +559,32 @@
       pane.style.zIndex = '350'; // อยู่เหนือแผนที่ (200) แต่ใต้หมุดรถใน overlayPane (400)
       pane.style.pointerEvents = 'none';
     }
-    const len = Number.isFinite(ws) ? Math.round(42 + (Math.min(ws, 6) - 0.5) / 5.5 * 38) : 56;
+    const len = Number.isFinite(ws) ? Math.round(56 + (Math.min(ws, 6) - 0.5) / 5.5 * 40) : 70;
     const to = (wd + 180) % 360;
-    const half = len + 12;
+    const r = 6; // รัศมีปลายม้วน
+    const half = len + 2 * r + 6;
     const size = half * 2;
     const c = half;
-    // เส้นลมโค้ง 3 เส้น วาดชี้ขึ้นจากจุดรถ แล้วหมุนรอบกึ่งกลาง (= จุดรถ)
-    // เส้นกลางยาวสุดและมีหัวลูกศร เส้นข้างสั้นกว่าและปลายม้วนแบบสัญลักษณ์ลม
-    const wave = (x, y0, y1, amp) => {
-      const h = y0 - y1;
-      return `M${x} ${y0} C${x + amp} ${y0 - h * 0.33} ${x - amp} ${y0 - h * 0.66} ${x} ${y1}`;
-    };
+    // สัญลักษณ์ลม วาดชี้ขึ้นจากจุดรถ แล้วหมุนรอบกึ่งกลาง (= จุดรถ)
+    // เส้นกลางเป็นลูกศร เส้นสองข้างมีขีดสั้นที่ต้นลมและม้วนปลายออกด้านนอก
+    const start = c - 14; // เริ่มพ้นหมุดรถ
     const tip = c - len;
     const side = (dx, k) => {
+      const x = c + dx;
       const y1 = c - len * k;
-      const curl = dx < 0 ? -1 : 1;
-      return `${wave(c + dx, c - 12, y1, 4)} q0 -7 ${curl * 5} -7 q5 0 5 5`;
+      const out = dx < 0 ? -1 : 1;
+      return `M${x} ${start} V${start - 4} M${x} ${start - 10} V${y1} ` +
+        `a${r} ${r} 0 0 ${out > 0 ? 1 : 0} ${out * 2 * r} 0 v3`;
     };
-    const lines = [wave(c, c - 4, tip, 5), side(-10, 0.72), side(10, 0.6)];
-    const headPath = `M${c - 7} ${tip + 8} L${c} ${tip} L${c + 7} ${tip + 8}`;
+    const lines = [
+      `M${c} ${start} V${tip} M${c - 7} ${tip + 7} L${c} ${tip} L${c + 7} ${tip + 7}`,
+      side(-11, 0.62),
+      side(11, 0.42),
+    ];
     const stale = Boolean((wdCh && wdCh.problem) || (wsCh && wsCh.problem));
-    const strokes = (cls) => lines.map((d) => `<path class="${cls}" d="${d}"/>`).join('') + `<path class="${cls}" d="${headPath}"/>`;
+    const strokes = (cls) => lines.map((d) => `<path class="${cls}" d="${d}"/>`).join('');
     const html = `<svg class="map-wind${stale ? ' is-stale' : ''}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
-        <g transform="rotate(${to.toFixed(1)} ${c} ${c})">
-          ${strokes('wind-halo')}${strokes('wind-line')}
-          ${lines.map((d) => `<path class="wind-flow" d="${d}"/>`).join('')}
-        </g>
+        <g transform="rotate(${to.toFixed(1)} ${c} ${c})">${strokes('wind-halo')}${strokes('wind-line')}</g>
       </svg>`;
     return L.marker([loc.lat, loc.lon], {
       pane: 'windPane',

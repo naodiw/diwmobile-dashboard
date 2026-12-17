@@ -246,14 +246,9 @@ h3 { font-size: 1rem; font-weight: 600; }
 .map-wind-icon { background: none; border: 0; }
 .map-wind { display: block; overflow: visible; pointer-events: none; }
 .map-wind path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.map-wind .wind-halo { stroke: var(--surface); stroke-width: 7; }
-.map-wind .wind-line { stroke: var(--accent); stroke-width: 3; }
-/* ขีดสีอ่อนวิ่งไปตามเส้น ให้รู้สึกว่าลมกำลังไหล */
-.map-wind .wind-flow { stroke: var(--surface); stroke-width: 1.6; stroke-dasharray: 3 15; opacity: 0.9; animation: wind-flow 1.2s linear infinite; }
+.map-wind .wind-halo { stroke: var(--surface); stroke-width: 8; }
+.map-wind .wind-line { stroke: var(--accent); stroke-width: 4; }
 .map-wind.is-stale .wind-line { stroke: var(--text-3); }
-.map-wind.is-stale .wind-flow { animation: none; display: none; }
-@keyframes wind-flow { to { stroke-dashoffset: -18; } }
-@media (prefers-reduced-motion: reduce) { .map-wind .wind-flow { animation: none; display: none; } }
 
 /* ------------------------------------------------------------------- tiles */
 
